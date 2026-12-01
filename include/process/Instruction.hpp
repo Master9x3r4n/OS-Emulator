@@ -14,6 +14,8 @@ enum class InstructionType {
     Subtract,
     Sleep,
     For,
+    Read,
+    Write,
     Invalid
 };
 
@@ -41,6 +43,8 @@ struct Instruction {
     Operand op1;
     Operand op2;
 
+    uint64_t memoryAddress = 0;
+
     uint8_t sleepTicks = 0;
 
     uint32_t repeats = 1;
@@ -52,6 +56,9 @@ struct Instruction {
     static Instruction makeSubtract(std::string dest, Operand op1, Operand op2);
     static Instruction makeSleep(uint8_t ticks);
     static Instruction makeFor(std::vector<Instruction> body, uint32_t repeats);
+    static Instruction makeRead(std::string var, uint64_t address);
+    static Instruction makeWrite(uint64_t address, Operand value);
+    static Instruction makeWrite(uint64_t address, uint16_t value);
     static Instruction makeInvalid();
 };
 
@@ -61,6 +68,7 @@ struct DecodedInstruction {
     std::string printOutput;
     std::string targetVar;
     uint16_t computedValue = 0;
+    uint64_t memoryAddress = 0;
     uint8_t sleepTicks = 0;
     const std::vector<Instruction>* forBody = nullptr;
     uint32_t forRepeats = 0;

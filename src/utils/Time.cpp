@@ -23,3 +23,19 @@ std::string formatTimestamp(std::chrono::system_clock::time_point tp)
                   local.tm_hour >= 12 ? "PM" : "AM");
     return buf;
 }
+
+std::string formatTimeOfDay(std::chrono::system_clock::time_point tp)
+{
+    const std::time_t t = std::chrono::system_clock::to_time_t(tp);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d",
+                  local.tm_hour, local.tm_min, local.tm_sec);
+    return buf;
+}

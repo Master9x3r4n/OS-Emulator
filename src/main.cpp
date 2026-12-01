@@ -153,7 +153,18 @@ void handleScreenCommand(const std::vector<std::string>& args) {
         }
         const std::string& procName = args[2];
         auto proc = scheduler->findProcess(procName);
-        if (!proc || proc->isFinished()) {
+        if (!proc) {
+            std::cout << "Process " << procName << " not found.\n";
+            return;
+        }
+        if (proc->hasMemoryViolation()) {
+            std::cout << "Process " << proc->name()
+                      << " shut down due to memory access violation error that occurred at "
+                      << proc->violationTime() << ". "
+                      << proc->violationAddressHex() << " invalid.\n";
+            return;
+        }
+        if (proc->isFinished()) {
             std::cout << "Process " << procName << " not found.\n";
             return;
         }
@@ -249,5 +260,6 @@ int main() {
 
     clearScreen();
     std::cout << "Terminating program...";
+    
     return 0;
 }

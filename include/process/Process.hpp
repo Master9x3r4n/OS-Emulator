@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <mutex>
 
 #include "Instruction.hpp"
 #include "InstructionGenerator.hpp"
@@ -114,6 +115,12 @@ public:
     bool isAttached() const { return isAttached_.load(); }
     void setAttached(bool attached) { isAttached_.store(attached); }
 
+    // Memory
+    bool hasMemoryViolation() const;
+    std::string violationTime() const;
+    uint64_t violationAddress() const;
+    std::string violationAddressHex() const;
+
 private:
     struct LoopFrame {
         const std::vector<Instruction>* instructions = nullptr;
@@ -133,6 +140,13 @@ private:
     void handleSleep(const DecodedInstruction& decoded, const ExecutionContext& ctx);
     void handleFor(const DecodedInstruction& decoded, const ExecutionContext& ctx);
     void handleInvalid(const DecodedInstruction& decoded, const ExecutionContext& ctx);
+    void handleRead(const DecodedInstruction& decoded, const ExecutionContext& ctx);
+    void handleWrite(const DecodedInstruction& decoded, const ExecutionContext& ctx);
+
+    bool isValidMemoryAddress(uint64_t address) const;
+    bool readMemoryUint16(uint64_t address, uint16_t& outValue);
+    bool writeMemoryUint16(uint64_t address, uint16_t value);
+    void triggerMemoryViolation(uint64_t address, std::chrono::system_clock::time_point tp);
 
     uint32_t id_;
     std::string name_;
@@ -156,4 +170,12 @@ private:
     ProcessLogBuffer logBuffer_;
     std::vector<LoopFrame> loopStack_;
     std::atomic<bool> isAttached_{false};
+
+    mutable std::mutex violationMtx_;
+    std::atomic<bool> hasMemoryViolation_{false};
+    std::string violationTime_;
+    uint64_t violationAddress_ = 0;
+
+    // Used only if a Process is executed in unit tests without a MemoryManager attached
+    std::unordered_map<uint64_t, uint8_t> fallbackMemory_;
 };
