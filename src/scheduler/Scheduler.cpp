@@ -293,6 +293,13 @@ void Scheduler::schedulerLoop()
             break;
 
         ++cpuCycles_;
+        for (uint32_t c = 0; c < numCores_; ++c)
+        {
+            if (slots_[c])
+                ++activeCpuTicks_;
+            else
+                ++idleCpuTicks_;
+        }
         collectLocked();
     }
 }
@@ -420,6 +427,9 @@ Scheduler::Snapshot Scheduler::snapshot() const
 
     Snapshot s;
     s.cpuCycles = cpuCycles_;
+    s.idleCpuTicks = idleCpuTicks_;
+    s.activeCpuTicks = activeCpuTicks_;
+    s.totalCpuTicks = idleCpuTicks_ + activeCpuTicks_;
     s.totalCores = numCores_;
 
     for (uint32_t c = 0; c < numCores_; ++c)

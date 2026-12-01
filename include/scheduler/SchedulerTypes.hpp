@@ -16,6 +16,9 @@ struct ProcessInfo {
 
 struct Snapshot {
     uint64_t cpuCycles = 0;
+    uint64_t idleCpuTicks = 0;
+    uint64_t activeCpuTicks = 0;
+    uint64_t totalCpuTicks = 0;
     uint32_t totalCores = 0;
     uint32_t coresUsed = 0;
     double utilization = 0.0;
