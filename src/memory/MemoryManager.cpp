@@ -284,9 +284,8 @@ MemoryManager::AccessResult MemoryManager::accessLocked(const std::string& proce
 
     auto szIt = processMemorySize_.find(processName);
     const uint64_t memorySize = (szIt != processMemorySize_.end()) ? szIt->second : 0;
-    const uint64_t maxAccessible = std::max<uint64_t>(memorySize, ptIt->second->numPages() * memPerFrame_);
 
-    if (address >= maxAccessible)
+    if (address >= memorySize)
     {
         return AccessResult::InvalidAddress;
     }
