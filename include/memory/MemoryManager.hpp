@@ -1,22 +1,24 @@
 #pragma once
 
-#include <chrono>
 #include <cstdint>
-#include <deque>
-#include <list>
 #include <memory>
 #include <mutex>
 #include <ostream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <config/Config.hpp>
 #include <memory/BackingStore.hpp>
+#include <memory/FramePool.hpp>
+#include <memory/LruReplacer.hpp>
 #include <memory/PageTable.hpp>
 
 class MemoryManager {
 public:
+    using Frame = FramePool::Frame;
+
     struct AccessResult {
         enum Type {
             Hit,
@@ -46,14 +48,6 @@ public:
             }
             return os;
         }
-    };
-
-    struct Frame {
-        uint32_t frameNumber = 0;
-        bool occupied = false;
-        std::string processName;
-        uint32_t pageNumber = 0;
-        std::vector<uint8_t> data;
     };
 
     struct MemoryStats {
@@ -143,13 +137,12 @@ public:
 private:
     AccessResult accessLocked(const std::string& processName, uint64_t address);
     AccessResult accessPageLocked(const std::string& processName, uint32_t pageNumber);
-
-    void touchFrameLocked(uint32_t frameIndex);
-    void removeFrameFromLruLocked(uint32_t frameIndex);
     uint32_t evictLruLocked();
 
-    static std::string serializePage(const std::vector<uint8_t>& data);
-    static std::vector<uint8_t> deserializePage(const std::string& content, size_t pageSize);
+    void releaseProcessStateLocked(const std::string& processName);
+    bool canAccessUint16Locked(const std::string& processName, uint64_t address) const;
+    bool writeByteLocked(const std::string& processName, uint64_t address, uint8_t value);
+    bool readByteLocked(const std::string& processName, uint64_t address, uint8_t& outByte);
 
     mutable std::mutex mtx_;
     uint64_t maxOverallMem_;
@@ -157,13 +150,8 @@ private:
     uint64_t totalFrames_;
 
     std::shared_ptr<BackingStore> backingStore_;
-
-    std::vector<Frame> frames_;
-    std::deque<uint32_t> freeFrames_;
-
-    std::list<uint32_t> lruList_;
-    std::vector<std::list<uint32_t>::iterator> lruIterators_;
-    std::vector<bool> inLru_;
+    FramePool framePool_;
+    LruReplacer replacer_;
 
     std::unordered_map<std::string, std::shared_ptr<PageTable>> pageTables_;
     std::unordered_map<std::string, uint64_t> processMemorySize_;

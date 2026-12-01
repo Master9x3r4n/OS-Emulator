@@ -10,7 +10,10 @@ set(SOURCE_FILES
     src/main.cpp
     src/config/Config.cpp
     src/memory/BackingStore.cpp
+    src/memory/FramePool.cpp
+    src/memory/LruReplacer.cpp
     src/memory/MemoryManager.cpp
+    src/memory/PageSerializer.cpp
     src/process/Process.cpp
     src/process/Instruction.cpp
     src/process/InstructionGenerator.cpp
