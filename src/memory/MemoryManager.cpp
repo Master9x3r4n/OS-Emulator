@@ -134,10 +134,10 @@ bool MemoryManager::allocateProcess(const std::string& processName, uint64_t mem
 
     std::lock_guard<std::mutex> lk(mtx_);
 
-    // If already exists, release old frames and clear stale backing store data first
-    if (pageTables_.find(processName) != pageTables_.end())
+    // If already exists, release old frames first
+    auto ptIt = pageTables_.find(processName);
+    if (ptIt != pageTables_.end())
     {
-        auto ptIt = pageTables_.find(processName);
         auto& pt = ptIt->second;
         for (size_t i = 0; i < pt->numPages(); ++i)
         {
@@ -158,13 +158,14 @@ bool MemoryManager::allocateProcess(const std::string& processName, uint64_t mem
             }
         }
 
-        if (backingStore_)
-        {
-            backingStore_->discardProcess(processName);
-        }
-
         pageTables_.erase(ptIt);
         processMemorySize_.erase(processName);
+    }
+
+    // Clear any stale backing store pages from a previous unreleased run
+    if (backingStore_ && backingStore_->pageCountForProcess(processName) > 0)
+    {
+        backingStore_->discardProcess(processName);
     }
 
     const size_t pagesNeeded = PageTable::calculatePagesNeeded(memorySize, memPerFrame_);
@@ -386,22 +387,26 @@ bool MemoryManager::isResident(const std::string& processName, uint32_t pageNumb
 
 bool MemoryManager::isPageFault(const std::string& processName, uint64_t address) const
 {
+    std::lock_guard<std::mutex> lk(mtx_);
     if (memPerFrame_ == 0) return true;
-    return !isResident(processName, static_cast<uint32_t>(address / memPerFrame_));
+
+    auto ptIt = pageTables_.find(processName);
+    if (ptIt == pageTables_.end()) return true;
+
+    auto szIt = processMemorySize_.find(processName);
+    const uint64_t memorySize = (szIt != processMemorySize_.end()) ? szIt->second : 0;
+    if (address >= memorySize) return true;
+
+    const uint32_t pageNumber = static_cast<uint32_t>(address / memPerFrame_);
+    if (pageNumber >= ptIt->second->numPages()) return true;
+
+    return !ptIt->second->getEntry(pageNumber).valid;
 }
 
 bool MemoryManager::writeUint16(const std::string& processName, uint64_t address, uint16_t value)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    const AccessResult res = accessLocked(processName, address);
-    if (res.isInvalid())
-    {
-        return false;
-    }
-
-    const uint32_t pageNumber = static_cast<uint32_t>(address / memPerFrame_);
-    const uint32_t offset = static_cast<uint32_t>(address % memPerFrame_);
-    if (offset + sizeof(uint16_t) > memPerFrame_)
+    if (totalFrames_ == 0 || memPerFrame_ == 0)
     {
         return false;
     }
@@ -412,30 +417,52 @@ bool MemoryManager::writeUint16(const std::string& processName, uint64_t address
         return false;
     }
 
-    const int32_t frameIdx = ptIt->second->getEntry(pageNumber).frameNumber;
-    if (frameIdx < 0 || static_cast<size_t>(frameIdx) >= frames_.size())
+    auto szIt = processMemorySize_.find(processName);
+    const uint64_t memorySize = (szIt != processMemorySize_.end()) ? szIt->second : 0;
+    if (address >= memorySize || (memorySize - address) < sizeof(uint16_t))
     {
         return false;
     }
 
-    frames_[frameIdx].data[offset] = static_cast<uint8_t>(value & 0xFF);
-    frames_[frameIdx].data[offset + 1] = static_cast<uint8_t>((value >> 8) & 0xFF);
-    touchFrameLocked(static_cast<uint32_t>(frameIdx));
+    const uint8_t lowByte = static_cast<uint8_t>(value & 0xFF);
+    const uint8_t highByte = static_cast<uint8_t>((value >> 8) & 0xFF);
+
+    // Byte 0 (low byte at address)
+    if (accessLocked(processName, address).isInvalid())
+    {
+        return false;
+    }
+    const uint32_t page0 = static_cast<uint32_t>(address / memPerFrame_);
+    const uint32_t offset0 = static_cast<uint32_t>(address % memPerFrame_);
+    const int32_t frameIdx0 = ptIt->second->getEntry(page0).frameNumber;
+    if (frameIdx0 < 0 || static_cast<size_t>(frameIdx0) >= frames_.size())
+    {
+        return false;
+    }
+    frames_[frameIdx0].data[offset0] = lowByte;
+
+    // Byte 1 (high byte at address + 1)
+    const uint64_t addr1 = address + 1;
+    if (accessLocked(processName, addr1).isInvalid())
+    {
+        return false;
+    }
+    const uint32_t page1 = static_cast<uint32_t>(addr1 / memPerFrame_);
+    const uint32_t offset1 = static_cast<uint32_t>(addr1 % memPerFrame_);
+    const int32_t frameIdx1 = ptIt->second->getEntry(page1).frameNumber;
+    if (frameIdx1 < 0 || static_cast<size_t>(frameIdx1) >= frames_.size())
+    {
+        return false;
+    }
+    frames_[frameIdx1].data[offset1] = highByte;
+
     return true;
 }
 
 bool MemoryManager::readUint16(const std::string& processName, uint64_t address, uint16_t& outValue)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    const AccessResult res = accessLocked(processName, address);
-    if (res.isInvalid())
-    {
-        return false;
-    }
-
-    const uint32_t pageNumber = static_cast<uint32_t>(address / memPerFrame_);
-    const uint32_t offset = static_cast<uint32_t>(address % memPerFrame_);
-    if (offset + sizeof(uint16_t) > memPerFrame_)
+    if (totalFrames_ == 0 || memPerFrame_ == 0)
     {
         return false;
     }
@@ -446,15 +473,44 @@ bool MemoryManager::readUint16(const std::string& processName, uint64_t address,
         return false;
     }
 
-    const int32_t frameIdx = ptIt->second->getEntry(pageNumber).frameNumber;
-    if (frameIdx < 0 || static_cast<size_t>(frameIdx) >= frames_.size())
+    auto szIt = processMemorySize_.find(processName);
+    const uint64_t memorySize = (szIt != processMemorySize_.end()) ? szIt->second : 0;
+    if (address >= memorySize || (memorySize - address) < sizeof(uint16_t))
     {
         return false;
     }
 
-    outValue = static_cast<uint16_t>(frames_[frameIdx].data[offset]) |
-               (static_cast<uint16_t>(frames_[frameIdx].data[offset + 1]) << 8);
-    touchFrameLocked(static_cast<uint32_t>(frameIdx));
+    // Byte 0 (low byte at address)
+    if (accessLocked(processName, address).isInvalid())
+    {
+        return false;
+    }
+    const uint32_t page0 = static_cast<uint32_t>(address / memPerFrame_);
+    const uint32_t offset0 = static_cast<uint32_t>(address % memPerFrame_);
+    const int32_t frameIdx0 = ptIt->second->getEntry(page0).frameNumber;
+    if (frameIdx0 < 0 || static_cast<size_t>(frameIdx0) >= frames_.size())
+    {
+        return false;
+    }
+    const uint8_t lowByte = frames_[frameIdx0].data[offset0];
+
+    // Byte 1 (high byte at address + 1)
+    const uint64_t addr1 = address + 1;
+    if (accessLocked(processName, addr1).isInvalid())
+    {
+        return false;
+    }
+    const uint32_t page1 = static_cast<uint32_t>(addr1 / memPerFrame_);
+    const uint32_t offset1 = static_cast<uint32_t>(addr1 % memPerFrame_);
+    const int32_t frameIdx1 = ptIt->second->getEntry(page1).frameNumber;
+    if (frameIdx1 < 0 || static_cast<size_t>(frameIdx1) >= frames_.size())
+    {
+        return false;
+    }
+    const uint8_t highByte = frames_[frameIdx1].data[offset1];
+
+    outValue = static_cast<uint16_t>(lowByte) |
+               (static_cast<uint16_t>(highByte) << 8);
     return true;
 }
 

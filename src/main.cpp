@@ -29,6 +29,7 @@ bool initializeEmulator(const std::string& configPath) {
         return false;
 
     backingStore = std::make_shared<BackingStore>(std::string(PROJECT_DIR) + "/logs/csopesy-backing-store.txt");
+    backingStore->clear();
     memoryManager = std::make_shared<MemoryManager>(config, backingStore);
 
     scheduler = std::make_unique<Scheduler>(config, std::string(PROJECT_DIR) + "/logs", memoryManager);
