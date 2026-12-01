@@ -194,6 +194,16 @@ int main() {
                 std::cout << "Scheduler generation is not running.\n";
             }
         }}},
+        {"process-smi",     {true, [](const auto&) {
+            const auto schedSnap = scheduler->snapshot();
+            const auto memStats = memoryManager->getStats();
+            GenerateProcessSmi(schedSnap, memStats);
+        }}},
+        {"vmstat",          {true, [](const auto&) {
+            const auto schedSnap = scheduler->snapshot();
+            const auto memStats = memoryManager->getStats();
+            GenerateVmstat(schedSnap, memStats);
+        }}},
         {"screen",          {true,  handleScreenCommand}}
     };
 

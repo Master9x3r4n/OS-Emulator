@@ -34,12 +34,14 @@ void displayHelp(bool isInitialized)
     if (isInitialized)
     {
         std::cout << "\nPROCESS MANAGEMENT:\n"
+                  << "  " << std::left << std::setw(colWidth) << "process-smi" << "Display memory and process utilization summary\n"
                   << "  " << std::left << std::setw(colWidth) << "report-util" << "Generate and save CPU utilization report\n"
                   << "  " << std::left << std::setw(colWidth) << "scheduler-start" << "Continuously generate dummy processes for CPU scheduler\n"
                   << "  " << std::left << std::setw(colWidth) << "scheduler-stop" << "Stop generating dummy processes\n"
                   << "  " << std::left << std::setw(colWidth) << "screen -ls" << "List all running processes\n"
                   << "  " << std::left << std::setw(colWidth) << "screen -r <process_name>" << "Access an existing process\n"
-                  << "  " << std::left << std::setw(colWidth) << "screen -s <process_name>" << "Create a new process\n";
+                  << "  " << std::left << std::setw(colWidth) << "screen -s <process_name>" << "Create a new process\n"
+                  << "  " << std::left << std::setw(colWidth) << "vmstat" << "Display detailed memory, CPU tick, and paging statistics\n";
     }
     std::cout << "\n";
 }
