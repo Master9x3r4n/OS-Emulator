@@ -585,6 +585,15 @@ MemoryManager::MemoryStats MemoryManager::getStats() const
     s.freeMemory = s.freeFrames * memPerFrame_;
     s.pagedIn = pagedInCounter_;
     s.pagedOut = pagedOutCounter_;
+
+    for (const auto& frame : frames_)
+    {
+        if (frame.occupied && !frame.processName.empty())
+        {
+            s.processMemory[frame.processName] += memPerFrame_;
+        }
+    }
+
     return s;
 }
 

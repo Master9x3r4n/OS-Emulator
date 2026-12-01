@@ -61,3 +61,53 @@ void GenerateReport(const Scheduler::Snapshot& snapshot, bool printOutput)
         }
     }
 }
+
+void GenerateProcessSmi(const Scheduler::Snapshot& schedSnapshot,
+                        const MemoryManager::MemoryStats& memStats)
+{
+    const long cpuUtil = std::lround(schedSnapshot.utilization);
+    const long memUtil = (memStats.totalMemory == 0)
+                             ? 0
+                             : std::lround(100.0 * static_cast<double>(memStats.usedMemory) /
+                                           static_cast<double>(memStats.totalMemory));
+
+    std::cout << "--------------------------------------------\n"
+              << "| PROCESS-SMI V01.00 Driver Version: 01.00 |\n"
+              << "--------------------------------------------\n"
+              << "CPU-Util: " << cpuUtil << "%\n"
+              << "Memory Usage: " << memStats.usedMemory << "B / " << memStats.totalMemory << "B\n"
+              << "Memory Util: " << memUtil << "%\n\n"
+              << "============================================\n"
+              << "Running processes and memory usage:\n"
+              << "--------------------------------------------\n";
+
+    const int nameWidth = 15;
+    for (const auto& p : schedSnapshot.running)
+    {
+        uint64_t procMem = 0;
+        auto it = memStats.processMemory.find(p.name);
+        if (it != memStats.processMemory.end())
+        {
+            procMem = it->second;
+        }
+        std::cout << std::left << std::setw(nameWidth) << p.name << procMem << "B\n";
+    }
+
+    std::cout << "--------------------------------------------\n\n";
+}
+
+void GenerateVmstat(const Scheduler::Snapshot& schedSnapshot,
+                    const MemoryManager::MemoryStats& memStats)
+{
+    const int numWidth = 12;
+
+    std::cout << std::right
+              << std::setw(numWidth) << memStats.totalMemory         << " bytes total memory\n"
+              << std::setw(numWidth) << memStats.usedMemory          << " bytes used memory\n"
+              << std::setw(numWidth) << memStats.freeMemory          << " bytes free memory\n"
+              << std::setw(numWidth) << schedSnapshot.idleCpuTicks   << " idle cpu ticks\n"
+              << std::setw(numWidth) << schedSnapshot.activeCpuTicks << " active cpu ticks\n"
+              << std::setw(numWidth) << schedSnapshot.totalCpuTicks  << " total cpu ticks\n"
+              << std::setw(numWidth) << memStats.pagedIn             << " pages paged in\n"
+              << std::setw(numWidth) << memStats.pagedOut            << " pages paged out\n\n";
+}

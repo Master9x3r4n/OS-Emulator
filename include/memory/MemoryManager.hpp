@@ -65,6 +65,7 @@ public:
         uint64_t freeFrames = 0;
         uint64_t pagedIn = 0;
         uint64_t pagedOut = 0;
+        std::unordered_map<std::string, uint64_t> processMemory;
     };
 
     // Atomic snapshot methods under a single lock acquisition
