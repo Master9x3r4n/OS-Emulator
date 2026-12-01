@@ -58,7 +58,8 @@ struct Command {
 void renderProcessScreen(const std::shared_ptr<Process>& proc)
 {
     std::cout << "Process: " << proc->name() << "\n"
-              << "ID: " << proc->id() << "\n";
+              << "ID: " << proc->id() << "\n"
+              << "Memory size: " << proc->memorySize() << " bytes\n";
     std::cout << "Logs:\n";
 
     const auto logs = proc->getLogs();

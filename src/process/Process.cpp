@@ -362,3 +362,21 @@ void Process::executeNext(uint32_t core, uint64_t delayPerExec)
         delayRemaining_ = delayPerExec;
     }
 }
+
+void Process::setMemoryManager(std::shared_ptr<MemoryManager> mm)
+{
+    memoryManager_ = std::move(mm);
+    if (memoryManager_)
+    {
+        if (!memoryManager_->hasProcess(name_))
+        {
+            memoryManager_->allocateProcess(name_, memorySize_);
+        }
+        pageTable_ = memoryManager_->getPageTable(name_);
+    }
+    else
+    {
+        pageTable_.reset();
+    }
+    symbolTable_.bindMemory(memoryManager_, name_);
+}

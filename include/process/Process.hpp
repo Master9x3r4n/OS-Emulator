@@ -12,6 +12,8 @@
 #include "InstructionGenerator.hpp"
 #include "ProcessLogBuffer.hpp"
 #include "SymbolTable.hpp"
+#include "memory/MemoryManager.hpp"
+#include "memory/PageTable.hpp"
 
 enum class ProcessState {
     Ready,
@@ -51,6 +53,13 @@ public:
 
     uint64_t memorySize() const { return memorySize_; }
     void setMemorySize(uint64_t bytes) { memorySize_ = bytes; }
+
+    std::shared_ptr<PageTable> pageTable() const { return pageTable_; }
+    std::shared_ptr<PageTable> getPageTable() const { return pageTable_; }
+    void setPageTable(std::shared_ptr<PageTable> pt) { pageTable_ = std::move(pt); }
+
+    std::shared_ptr<MemoryManager> memoryManager() const { return memoryManager_; }
+    void setMemoryManager(std::shared_ptr<MemoryManager> mm);
 
     // Helpers forwarding to InstructionGenerator
     static uint32_t countTotalInstructions(const std::vector<Instruction>& insts, size_t currentDepth = 0) {
@@ -140,6 +149,8 @@ private:
     std::atomic<uint32_t> sleepTicksRemaining_{0};
 
     uint64_t memorySize_ = 64;
+    std::shared_ptr<PageTable> pageTable_;
+    std::shared_ptr<MemoryManager> memoryManager_;
 
     SymbolTable symbolTable_;
     ProcessLogBuffer logBuffer_;

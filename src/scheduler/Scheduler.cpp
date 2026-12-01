@@ -225,6 +225,7 @@ std::shared_ptr<Process> Scheduler::createProcessLocked(const std::string& name,
     if (memoryManager_)
     {
         memoryManager_->allocateProcess(finalName, memorySize);
+        p->setMemoryManager(memoryManager_);
     }
 
     ready_.push_back(p);
