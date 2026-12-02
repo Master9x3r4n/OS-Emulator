@@ -66,9 +66,8 @@ public:
     static uint32_t countTotalInstructions(const std::vector<Instruction>& insts, size_t currentDepth = 0) {
         return InstructionGenerator::countTotalInstructions(insts, currentDepth);
     }
-    static std::vector<Instruction> generateRandomInstructions(
-        uint64_t minIns, uint64_t maxIns, const std::string& procName, uint32_t currentDepth = 0) {
-        return InstructionGenerator::generateRandomInstructions(minIns, maxIns, procName, currentDepth);
+    static std::vector<Instruction> generateRandomInstructions(uint64_t minIns, uint64_t maxIns, const std::string& procName, uint64_t memorySize = 64, uint32_t currentDepth = 0) {
+        return InstructionGenerator::generateRandomInstructions(minIns, maxIns, procName, memorySize, currentDepth);
     }
 
     // Symbol Table

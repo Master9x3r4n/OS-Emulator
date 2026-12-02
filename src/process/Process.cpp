@@ -26,7 +26,7 @@ Process::Process(uint32_t id, std::string name, uint32_t instructionCount, uint6
       memorySize_(memorySize)
 {
     const uint64_t count = (instructionCount == 0) ? 10 : instructionCount;
-    instructions_ = InstructionGenerator::generateRandomInstructions(count, count, name_);
+    instructions_ = InstructionGenerator::generateRandomInstructions(count, count, name_, memorySize_);
     totalInstructions_ = InstructionGenerator::countTotalInstructions(instructions_);
 }
 
@@ -36,7 +36,7 @@ Process::Process(uint32_t id, std::string name, uint64_t minIns, uint64_t maxIns
       createdAt_(formatTimestamp(std::chrono::system_clock::now())),
       memorySize_(memorySize)
 {
-    instructions_ = InstructionGenerator::generateRandomInstructions(minIns, maxIns, name_);
+    instructions_ = InstructionGenerator::generateRandomInstructions(minIns, maxIns, name_, memorySize_);
     totalInstructions_ = InstructionGenerator::countTotalInstructions(instructions_);
 }
 
