@@ -44,9 +44,14 @@ bool initializeEmulator(const std::string& configPath) {
         for (uint32_t i = 1; i <= SchedulerSettings::kTestProcessCount; ++i) {
             char name[32];
             std::snprintf(name, sizeof(name), "process%02u", i);
-            scheduler->createProcess(name, SchedulerSettings::kTestProcessInstructions);
+            CreateProcessRequest req;
+            req.name = name;
+            req.instructionCount = SchedulerSettings::kTestProcessInstructions;
+            req.memorySize = config.minMemPerProc;
+            scheduler->createProcess(req);
         }
     }
+    
     return true;
 }
 
@@ -132,14 +137,29 @@ void handleScreenCommand(const std::vector<std::string>& args) {
         GenerateReport(scheduler->snapshot());
     }
     else if (flag == "-s") {
-        if (args.size() < 3) {
+        // 1. Arguments check
+        if (args.size() != 4) {
             displayScreenHelp();
             return;
         }
 
-        std::string procName = args[2];
+        const std::string& procName = args[2];
+        const std::string& memStr   = args[3];
+
+        // 2. Memory size check (power of 2 in [64, 65536])
+        uint64_t memSize = 0;
+        if (!Config::parseMemorySize(memStr, memSize)) {
+            std::cout << "invalid memory allocation\n";
+            return;
+        }
+
+        // 3. Name check & creation
+        CreateProcessRequest req;
+        req.name = procName;
+        req.memorySize = memSize;
+
         std::string error;
-        auto p = scheduler->createProcess(procName, &error);
+        auto p = scheduler->createProcess(req, &error);
         if (p) {
             attachProcessScreen(p);
         } else {
@@ -153,7 +173,18 @@ void handleScreenCommand(const std::vector<std::string>& args) {
         }
         const std::string& procName = args[2];
         auto proc = scheduler->findProcess(procName);
-        if (!proc || proc->isFinished()) {
+        if (!proc) {
+            std::cout << "Process " << procName << " not found.\n";
+            return;
+        }
+        if (proc->hasMemoryViolation()) {
+            std::cout << "Process " << proc->name()
+                      << " shut down due to memory access violation error that occurred at "
+                      << proc->violationTime() << ". "
+                      << proc->violationAddressHex() << " invalid.\n";
+            return;
+        }
+        if (proc->isFinished()) {
             std::cout << "Process " << procName << " not found.\n";
             return;
         }
@@ -249,5 +280,6 @@ int main() {
 
     clearScreen();
     std::cout << "Terminating program...";
+    
     return 0;
 }

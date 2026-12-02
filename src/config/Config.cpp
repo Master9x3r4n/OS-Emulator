@@ -229,3 +229,14 @@ bool Config::readMemorySize(const std::string& key, const std::string& value,
     }
     return true;
 }
+
+bool Config::isValidMemorySize(uint64_t value)
+{
+    return value >= kMinMemBytes && value <= kMaxMemBytes && isPowerOfTwo(value);
+}
+
+bool Config::parseMemorySize(const std::string& text, uint64_t& out)
+{
+    return parseUnsigned(text, kMinMemBytes, kMaxMemBytes, out) == NumResult::Ok &&
+           isPowerOfTwo(out);
+}

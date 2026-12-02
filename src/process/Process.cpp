@@ -1,6 +1,7 @@
 #include <process/Process.hpp>
 
 #include <cstdio>
+#include <sstream>
 #include <utils/Time.hpp>
 
 std::string Process::sanitizeOrGenerateName(uint32_t id, std::string name)
@@ -200,6 +201,19 @@ DecodedInstruction Process::decodeInstruction(const Instruction& inst)
         dec.forRepeats = inst.repeats;
         break;
     }
+    case InstructionType::Read: {
+        dec.targetVar = inst.destVar;
+        dec.memoryAddress = inst.memoryAddress;
+        break;
+    }
+    case InstructionType::Write: {
+        dec.memoryAddress = inst.memoryAddress;
+        if (isValidMemoryAddress(inst.memoryAddress))
+        {
+            dec.computedValue = resolveOperand(inst.op1);
+        }
+        break;
+    }
     default: {
         dec.type = InstructionType::Invalid;
         dec.isValid = false;
@@ -219,6 +233,8 @@ void Process::executeInstruction(const DecodedInstruction& decoded, const Execut
     case InstructionType::Subtract: handleSubtract(decoded, ctx); break;
     case InstructionType::Sleep:    handleSleep(decoded, ctx);    break;
     case InstructionType::For:      handleFor(decoded, ctx);      break;
+    case InstructionType::Read:     handleRead(decoded, ctx);     break;
+    case InstructionType::Write:    handleWrite(decoded, ctx);    break;
     default:                        handleInvalid(decoded, ctx);  break;
     }
 }
@@ -321,6 +337,11 @@ bool Process::step(uint32_t core)
         const DecodedInstruction dec = decodeInstruction(*inst);
         executeInstruction(dec, ctx);
 
+        if (hasMemoryViolation_.load())
+        {
+            return false;
+        }
+
         if (dec.type == InstructionType::For)
             continue;
 
@@ -379,4 +400,99 @@ void Process::setMemoryManager(std::shared_ptr<MemoryManager> mm)
         pageTable_.reset();
     }
     symbolTable_.bindMemory(memoryManager_, name_);
+}
+
+bool Process::hasMemoryViolation() const
+{
+    return hasMemoryViolation_.load();
+}
+
+std::string Process::violationTime() const
+{
+    std::lock_guard<std::mutex> lk(violationMtx_);
+    return violationTime_;
+}
+
+uint64_t Process::violationAddress() const
+{
+    std::lock_guard<std::mutex> lk(violationMtx_);
+    return violationAddress_;
+}
+
+std::string Process::violationAddressHex() const
+{
+    std::lock_guard<std::mutex> lk(violationMtx_);
+    std::ostringstream oss;
+    oss << "0x" << std::hex << violationAddress_;
+    return oss.str();
+}
+
+bool Process::isValidMemoryAddress(uint64_t address) const
+{
+    return address < memorySize_ && (memorySize_ - address) >= sizeof(uint16_t);
+}
+
+bool Process::readMemoryUint16(uint64_t address, uint16_t& outValue)
+{
+    if (!isValidMemoryAddress(address))
+    {
+        return false;
+    }
+
+    if (memoryManager_)
+    {
+        return memoryManager_->readUint16(name_, address, outValue);
+    }
+
+    const uint8_t lowByte = fallbackMemory_.count(address) ? fallbackMemory_[address] : 0;
+    const uint8_t highByte = fallbackMemory_.count(address + 1) ? fallbackMemory_[address + 1] : 0;
+    outValue = static_cast<uint16_t>(lowByte) | (static_cast<uint16_t>(highByte) << 8);
+    return true;
+}
+
+bool Process::writeMemoryUint16(uint64_t address, uint16_t value)
+{
+    if (!isValidMemoryAddress(address))
+    {
+        return false;
+    }
+
+    if (memoryManager_)
+    {
+        return memoryManager_->writeUint16(name_, address, value);
+    }
+
+    fallbackMemory_[address] = static_cast<uint8_t>(value & 0xFF);
+    fallbackMemory_[address + 1] = static_cast<uint8_t>((value >> 8) & 0xFF);
+    return true;
+}
+
+void Process::triggerMemoryViolation(uint64_t address, std::chrono::system_clock::time_point tp)
+{
+    {
+        std::lock_guard<std::mutex> lk(violationMtx_);
+        violationTime_ = formatTimeOfDay(tp);
+        violationAddress_ = address;
+    }
+    hasMemoryViolation_.store(true);
+    state_.store(ProcessState::Finished);
+}
+
+void Process::handleRead(const DecodedInstruction& decoded, const ExecutionContext& ctx)
+{
+    uint16_t value = 0;
+    if (!readMemoryUint16(decoded.memoryAddress, value))
+    {
+        triggerMemoryViolation(decoded.memoryAddress, ctx.timestamp);
+        return;
+    }
+    writeVariable(decoded.targetVar, value);
+}
+
+void Process::handleWrite(const DecodedInstruction& decoded, const ExecutionContext& ctx)
+{
+    if (!writeMemoryUint16(decoded.memoryAddress, decoded.computedValue))
+    {
+        triggerMemoryViolation(decoded.memoryAddress, ctx.timestamp);
+    }
 }

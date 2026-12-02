@@ -85,3 +85,26 @@ Instruction Instruction::makeInvalid()
     inst.type = InstructionType::Invalid;
     return inst;
 }
+
+Instruction Instruction::makeRead(std::string var, uint64_t address)
+{
+    Instruction inst;
+    inst.type = InstructionType::Read;
+    inst.destVar = std::move(var);
+    inst.memoryAddress = address;
+    return inst;
+}
+
+Instruction Instruction::makeWrite(uint64_t address, Operand value)
+{
+    Instruction inst;
+    inst.type = InstructionType::Write;
+    inst.memoryAddress = address;
+    inst.op1 = std::move(value);
+    return inst;
+}
+
+Instruction Instruction::makeWrite(uint64_t address, uint16_t value)
+{
+    return makeWrite(address, Operand::fromValue(value));
+}

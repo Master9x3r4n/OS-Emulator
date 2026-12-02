@@ -2,6 +2,7 @@
 
 #include <iostream>
 #include <system_error>
+#include <random> 
 
 Scheduler::Scheduler(const Config& config, std::string logDir,
                      std::chrono::milliseconds tickDuration)
@@ -19,6 +20,8 @@ Scheduler::Scheduler(const Config& config, std::string logDir,
       delayPerExec_(config.delayPerExec),
       minIns_(config.minIns),
       maxIns_(config.maxIns),
+      minMemPerProc_(config.minMemPerProc),
+      maxMemPerProc_(config.maxMemPerProc),
       tickDuration_(tickDuration),
       logDir_(std::move(logDir)),
       memoryManager_(std::move(memoryManager)),
@@ -139,28 +142,30 @@ bool Scheduler::isGenerating() const
 }
 
 // Process Creation & Lookup
-std::shared_ptr<Process> Scheduler::createProcess(const std::string& name,
-                                                  std::string* error,
-                                                  uint32_t instructionCount,
-                                                  uint64_t memorySize)
+std::shared_ptr<Process> Scheduler::createProcess(const CreateProcessRequest& request,
+                                                  std::string* error)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    return createProcessLocked(name, error, instructionCount, memorySize);
+    return createProcessLocked(request, error);
 }
 
-std::shared_ptr<Process> Scheduler::createProcess(const std::string& name,
-                                                  uint32_t instructionCount,
-                                                  uint64_t memorySize)
+std::shared_ptr<Process> Scheduler::createProcessLocked(const CreateProcessRequest& request,
+                                                        std::string* error)
 {
-    return createProcess(name, nullptr, instructionCount, memorySize);
-}
+    const uint64_t memSize = (request.memorySize == 0)
+                                 ? rollProcessMemorySize()
+                                 : request.memorySize;
 
-std::shared_ptr<Process> Scheduler::createProcessLocked(const std::string& name,
-                                                        std::string* error,
-                                                        uint32_t instructionCount,
-                                                        uint64_t memorySize)
-{
-    std::string finalName = name;
+    if (!Config::isValidMemorySize(memSize))
+    {
+        if (error)
+        {
+            *error = "invalid memory allocation";
+        }
+        return nullptr;
+    }
+
+    std::string finalName = request.name;
     const uint32_t procId = nextId_;
 
     if (!finalName.empty())
@@ -186,14 +191,12 @@ std::shared_ptr<Process> Scheduler::createProcessLocked(const std::string& name,
     }
     else
     {
-        // Base candidate name
         std::string base = "process" + std::to_string(procId);
         if (base.length() > Process::kMaxNameLength)
         {
             base = base.substr(0, Process::kMaxNameLength);
         }
 
-        // Advance suffix (-2, -3, ...) until unique
         std::string candidate = base;
         for (uint32_t n = 2; nameExistsLocked(candidate); ++n)
         {
@@ -213,18 +216,22 @@ std::shared_ptr<Process> Scheduler::createProcessLocked(const std::string& name,
     ++nextId_;
 
     std::shared_ptr<Process> p;
-    if (instructionCount > 0)
+    if (request.instructions.has_value())
     {
-        p = std::make_shared<Process>(procId, finalName, instructionCount, memorySize);
+        p = std::make_shared<Process>(procId, finalName, *request.instructions, memSize);
+    }
+    else if (request.instructionCount > 0)
+    {
+        p = std::make_shared<Process>(procId, finalName, request.instructionCount, memSize);
     }
     else
     {
-        p = std::make_shared<Process>(procId, finalName, minIns_, maxIns_, memorySize);
+        p = std::make_shared<Process>(procId, finalName, minIns_, maxIns_, memSize);
     }
 
     if (memoryManager_)
     {
-        memoryManager_->allocateProcess(finalName, memorySize);
+        memoryManager_->allocateProcess(finalName, memSize);
         p->setMemoryManager(memoryManager_);
     }
 
@@ -274,7 +281,9 @@ void Scheduler::schedulerLoop()
             ++batchTicks_;
             if (batchTicks_ >= batchProcessFreq_)
             {
-                createProcessLocked();
+                CreateProcessRequest req;
+                req.memorySize = rollProcessMemorySize();
+                createProcessLocked(req);
                 batchTicks_ = 0;
             }
         }
@@ -448,4 +457,30 @@ Scheduler::Snapshot Scheduler::snapshot() const
         s.finished.push_back(describeLocked(*p));
 
     return s;
+}
+
+uint64_t Scheduler::rollProcessMemorySize() const
+{
+    static thread_local std::mt19937_64 rng(std::random_device{}());
+
+    std::vector<uint64_t> candidates;
+    for (uint64_t sz = minMemPerProc_; sz <= maxMemPerProc_; sz <<= 1)
+    {
+        if (Config::isValidMemorySize(sz))
+        {
+            candidates.push_back(sz);
+        }
+        if (sz > (UINT64_MAX >> 1))
+        {
+            break;
+        }
+    }
+
+    if (candidates.empty())
+    {
+        return Config::kMinMemBytes;
+    }
+
+    std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
+    return candidates[dist(rng)];
 }
