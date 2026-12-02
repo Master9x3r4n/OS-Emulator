@@ -28,6 +28,10 @@ public:
     uint64_t minMemPerProc = 64;
     uint64_t maxMemPerProc = 4096;
 
+    static bool isPowerOfTwo(uint64_t value);
+    static bool isValidMemorySize(uint64_t value);
+    static bool parseMemorySize(const std::string& text, uint64_t& out);
+
     Config() = default;
 
     bool initialize(const std::string& filePath = "config/config.txt");
@@ -41,7 +45,6 @@ private:
     static std::string trim(const std::string& s);
     static bool splitKV(const std::string& line, std::string& key, std::string& value);
     static std::string stripQuotes(const std::string& s);
-    static bool isPowerOfTwo(uint64_t value);
 
     enum class NumResult { Ok, NotANumber, OutOfRange };
     static NumResult parseUnsigned(const std::string& text, uint64_t min,

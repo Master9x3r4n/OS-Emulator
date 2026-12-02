@@ -19,6 +19,7 @@
 class Scheduler {
 public:
     using Policy = ::Policy;
+    using CreateProcessRequest = ::CreateProcessRequest;
     using ProcessInfo = ::ProcessInfo;
     using Snapshot = ::Snapshot;
 
@@ -43,14 +44,8 @@ public:
     bool isGenerating() const;
 
     // Process creation (thread-safe)
-    std::shared_ptr<Process> createProcess(const std::string& name = "",
-                                           std::string* error = nullptr,
-                                           uint32_t instructionCount = 0,
-                                           uint64_t memorySize = 64);
-
-    std::shared_ptr<Process> createProcess(const std::string& name,
-                                           uint32_t instructionCount,
-                                           uint64_t memorySize = 64);
+    std::shared_ptr<Process> createProcess(const CreateProcessRequest& request,
+                                       std::string* error = nullptr);
 
     Snapshot snapshot() const;
     std::shared_ptr<Process> findProcess(const std::string& name) const;
@@ -67,10 +62,9 @@ private:
     void joinAll();
     ProcessInfo describeLocked(const Process& p) const;
 
-    std::shared_ptr<Process> createProcessLocked(const std::string& name = "",
-                                                std::string* error = nullptr,
-                                                uint32_t instructionCount = 0,
-                                                uint64_t memorySize = 64);
+    uint64_t rollProcessMemorySize() const;
+    std::shared_ptr<Process> createProcessLocked(const CreateProcessRequest& request,
+                                            std::string* error = nullptr);
 
     // Configuration
     Policy policy_;
@@ -109,4 +103,8 @@ private:
 
     std::thread schedulerThread_;
     std::vector<std::thread> workers_;
+
+    // MO2 stuff
+    uint64_t minMemPerProc_ = Config::kMinMemBytes;
+    uint64_t maxMemPerProc_ = Config::kMaxMemBytes;
 };

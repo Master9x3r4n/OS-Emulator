@@ -1,10 +1,20 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include <process/Instruction.hpp>
+
 enum class Policy { FCFS, RoundRobin };
+
+struct CreateProcessRequest {
+    std::string name;
+    uint64_t memorySize = 0; // 0 = auto-roll a power of 2 in [min-mem-per-proc, max-mem-per-proc]
+    std::optional<std::vector<Instruction>> instructions;
+    uint32_t instructionCount = 0; // 0 = auto-roll in [min-ins, max-ins]
+};
 
 struct ProcessInfo {
     std::string name;
