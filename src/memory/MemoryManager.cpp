@@ -457,7 +457,7 @@ MemoryManager::AccessResult MemoryManager::stepReadByte(const std::string& proce
     const uint32_t page = static_cast<uint32_t>(address / memPerFrame_);
     const uint32_t offset = static_cast<uint32_t>(address % memPerFrame_);
     const int32_t frameIdx = ptIt->second->getEntry(page).frameNumber;
-    if (frameIdx > 0 || !framePool_.isValidFrame(static_cast<uint32_t>(frameIdx)))
+    if (frameIdx < 0 || !framePool_.isValidFrame(static_cast<uint32_t>(frameIdx)))
     {
         return AccessResult::InvalidAddress;
     }
