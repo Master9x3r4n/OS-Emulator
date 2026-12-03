@@ -21,7 +21,7 @@ void displayConsole()
 
 void displayHelp(bool isInitialized)
 {
-    const int colWidth = 48;
+    const int colWidth = 64;
 
     std::cout << "USAGE:\n"
               << "  <command> [options]\n\n"
@@ -38,6 +38,7 @@ void displayHelp(bool isInitialized)
                   << "  " << std::left << std::setw(colWidth) << "report-util" << "Generate and save CPU utilization report\n"
                   << "  " << std::left << std::setw(colWidth) << "scheduler-start" << "Continuously generate dummy processes for CPU scheduler\n"
                   << "  " << std::left << std::setw(colWidth) << "scheduler-stop" << "Stop generating dummy processes\n"
+                  << "  " << std::left << std::setw(colWidth) << "screen -c <process_name> <process_memory_size> \"<instructions>\"" << "Create a process with custom instructions\n"
                   << "  " << std::left << std::setw(colWidth) << "screen -ls" << "List all running processes\n"
                   << "  " << std::left << std::setw(colWidth) << "screen -r <process_name>" << "Access an existing process\n"
                   << "  " << std::left << std::setw(colWidth) << "screen -s <process_name> <process_memory_size>" << "Create a new process\n"
@@ -48,20 +49,16 @@ void displayHelp(bool isInitialized)
 
 void displayScreenHelp()
 {
-    const int colWidth = 42;
+    const int colWidth = 58;
 
     std::cerr << "Error: Invalid usage of 'screen' command.\n\n"
               << "USAGE:\n"
               << "  screen <flag> [arguments]\n\n"
               << "FLAGS:\n"
+              << "  " << std::left << std::setw(colWidth) << "-c <process_name> <process_memory_size> \"<instructions>\"" << "Create a process with custom instructions\n"
               << "  " << std::left << std::setw(colWidth) << "-ls" << "List all running processes\n"
               << "  " << std::left << std::setw(colWidth) << "-r <process_name>" << "Access an existing process\n"
               << "  " << std::left << std::setw(colWidth) << "-s <process_name> <process_memory_size>" << "Create a new process\n\n";
-}
-
-void clearScreen()
-{
-    std::cout << "\n\033[H\033[J";
 }
 
 void displayProcessHelp()
@@ -76,6 +73,11 @@ void displayProcessHelp()
               << "  " << std::left << std::setw(colWidth) << "exit" << "Stop viewing process screen\n"
               << "  " << std::left << std::setw(colWidth) << "help" << "Display list of commands\n";
 
-    std::cout << "\n"    
+    std::cout << "\n"   
               << "  " << std::left << std::setw(colWidth) << "-s <process_name> <process_memory_size>" << "Create a new process\n\n";
+}
+
+void clearScreen()
+{
+    std::cout << "\n\033[H\033[J";
 }

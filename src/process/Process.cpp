@@ -313,10 +313,208 @@ void Process::advanceInstructionPointer()
     }
 }
 
-bool Process::step(uint32_t core)
+void Process::resetExecPhase()
+{
+    execPhase_ = ExecPhase::None;
+    byteIndex_ = 0;
+    pendingBytes_[0] = 0;
+    pendingBytes_[1] = 0;
+    pendingOp1_ = 0;
+    pendingOp2_ = 0;
+    pendingTargetVal_ = 0;
+}
+
+Process::StepResult Process::stepReadVar(const std::string& varName, bool stallOnFault, uint16_t& outVal)
+{
+    if (!memoryManager_)
+    {
+        outVal = symbolTable_.read(varName);
+        return StepResult::Done;
+    }
+
+    bool needsZeroInit = false;
+    const auto slotOpt = symbolTable_.resolveSlotForRead(varName, needsZeroInit);
+    if (!slotOpt.has_value())
+    {
+        outVal = 0;
+        return StepResult::Done;
+    }
+
+    const uint32_t slot = *slotOpt;
+    const uint64_t baseAddr = SymbolTable::addressOfSlot(slot);
+
+    while (byteIndex_ < 2)
+    {
+        if (needsZeroInit)
+        {
+            const auto res = memoryManager_->stepWriteByte(
+                name_, baseAddr + byteIndex_, 0, stallOnFault);
+            if (res == MemoryManager::AccessResult::InvalidAddress)
+            {
+                triggerMemoryViolation(baseAddr + byteIndex_, std::chrono::system_clock::now());
+                return StepResult::Violation;
+            }
+            if (res == MemoryManager::AccessResult::PageFault && stallOnFault)
+            {
+                return StepResult::Stalled;
+            }
+        }
+        else
+        {
+            const auto res = memoryManager_->stepReadByte(
+                name_, baseAddr + byteIndex_, pendingBytes_[byteIndex_], stallOnFault);
+            if (res == MemoryManager::AccessResult::InvalidAddress)
+            {
+                triggerMemoryViolation(baseAddr + byteIndex_, std::chrono::system_clock::now());
+                return StepResult::Violation;
+            }
+            if (res == MemoryManager::AccessResult::PageFault && stallOnFault)
+            {
+                return StepResult::Stalled;
+            }
+        }
+        ++byteIndex_;
+    }
+
+    byteIndex_ = 0;
+    if (needsZeroInit)
+    {
+        symbolTable_.commitSlot(varName, slot);
+        outVal = 0;
+    }
+    else
+    {
+        outVal = static_cast<uint16_t>(pendingBytes_[0]) |
+                 (static_cast<uint16_t>(pendingBytes_[1]) << 8);
+    }
+    return StepResult::Done;
+}
+
+Process::StepResult Process::stepWriteVar(const std::string& varName, uint16_t value, bool stallOnFault)
+{
+    if (!memoryManager_)
+    {
+        symbolTable_.write(varName, value);
+        return StepResult::Done;
+    }
+
+    const auto slotOpt = symbolTable_.resolveSlotForWrite(varName);
+    if (!slotOpt.has_value())
+    {
+        return StepResult::Done;
+    }
+
+    const uint32_t slot = *slotOpt;
+    const uint64_t baseAddr = SymbolTable::addressOfSlot(slot);
+    const uint8_t bytes[2] = {
+        static_cast<uint8_t>(value & 0xFF),
+        static_cast<uint8_t>((value >> 8) & 0xFF)
+    };
+
+    while (byteIndex_ < 2)
+    {
+        const auto res = memoryManager_->stepWriteByte(
+            name_, baseAddr + byteIndex_, bytes[byteIndex_], stallOnFault);
+        if (res == MemoryManager::AccessResult::InvalidAddress)
+        {
+            triggerMemoryViolation(baseAddr + byteIndex_, std::chrono::system_clock::now());
+            return StepResult::Violation;
+        }
+        if (res == MemoryManager::AccessResult::PageFault && stallOnFault)
+        {
+            return StepResult::Stalled;
+        }
+        ++byteIndex_;
+    }
+
+    byteIndex_ = 0;
+    symbolTable_.commitSlot(varName, slot);
+    return StepResult::Done;
+}
+
+Process::StepResult Process::stepReadMem(
+    uint64_t address, bool stallOnFault, uint16_t& outVal, std::chrono::system_clock::time_point tp)
+{
+    if (!isValidMemoryAddress(address))
+    {
+        triggerMemoryViolation(address, tp);
+        return StepResult::Violation;
+    }
+
+    if (!memoryManager_)
+    {
+        readMemoryUint16(address, outVal);
+        return StepResult::Done;
+    }
+
+    while (byteIndex_ < 2)
+    {
+        const auto res = memoryManager_->stepReadByte(
+            name_, address + byteIndex_, pendingBytes_[byteIndex_], stallOnFault);
+        if (res == MemoryManager::AccessResult::InvalidAddress)
+        {
+            triggerMemoryViolation(address + byteIndex_, tp);
+            return StepResult::Violation;
+        }
+        if (res == MemoryManager::AccessResult::PageFault && stallOnFault)
+        {
+            return StepResult::Stalled;
+        }
+        ++byteIndex_;
+    }
+
+    byteIndex_ = 0;
+    outVal = static_cast<uint16_t>(pendingBytes_[0]) |
+             (static_cast<uint16_t>(pendingBytes_[1]) << 8);
+    return StepResult::Done;
+}
+
+Process::StepResult Process::stepWriteMem(
+    uint64_t address, uint16_t value, bool stallOnFault, std::chrono::system_clock::time_point tp)
+{
+    if (!isValidMemoryAddress(address))
+    {
+        triggerMemoryViolation(address, tp);
+        return StepResult::Violation;
+    }
+
+    if (!memoryManager_)
+    {
+        writeMemoryUint16(address, value);
+        return StepResult::Done;
+    }
+
+    const uint8_t bytes[2] = {
+        static_cast<uint8_t>(value & 0xFF),
+        static_cast<uint8_t>((value >> 8) & 0xFF)
+    };
+
+    while (byteIndex_ < 2)
+    {
+        const auto res = memoryManager_->stepWriteByte(
+            name_, address + byteIndex_, bytes[byteIndex_], stallOnFault);
+        if (res == MemoryManager::AccessResult::InvalidAddress)
+        {
+            triggerMemoryViolation(address + byteIndex_, tp);
+            return StepResult::Violation;
+        }
+        if (res == MemoryManager::AccessResult::PageFault && stallOnFault)
+        {
+            return StepResult::Stalled;
+        }
+        ++byteIndex_;
+    }
+
+    byteIndex_ = 0;
+    return StepResult::Done;
+}
+
+bool Process::stepInternal(uint32_t core, uint64_t pageFaultStallTicks)
 {
     if (isFinished())
         return false;
+
+    const bool stallOnFault = (pageFaultStallTicks > 0);
 
     while (true)
     {
@@ -333,18 +531,248 @@ bool Process::step(uint32_t core)
             return false;
         }
 
-        ExecutionContext ctx{*this, core, std::chrono::system_clock::now()};
-        const DecodedInstruction dec = decodeInstruction(*inst);
-        executeInstruction(dec, ctx);
+        const auto now = std::chrono::system_clock::now();
 
-        if (hasMemoryViolation_.load())
+        switch (inst->type)
         {
-            return false;
+        case InstructionType::For: {
+            const bool canEnter = loopStack_.size() < InstructionGenerator::kMaxLoopDepth
+                                  && inst->repeats > 0
+                                  && !inst->nestedInstructions.empty();
+            if (!canEnter)
+            {
+                advanceInstructionPointer();
+            }
+            else
+            {
+                LoopFrame frame;
+                frame.instructions = &inst->nestedInstructions;
+                frame.totalRepeats = inst->repeats;
+                frame.currentRepeat = 0;
+                frame.pc = 0;
+                loopStack_.push_back(frame);
+            }
+            continue;
         }
 
-        if (dec.type == InstructionType::For)
-            continue;
+        case InstructionType::Sleep: {
+            putToSleep(inst->sleepTicks);
+            break;
+        }
 
+        case InstructionType::Print: {
+            std::string text = inst->message;
+            if (text.empty() && inst->printVar.empty())
+            {
+                text = "Hello world from " + name_ + "!";
+            }
+            else if (!inst->printVar.empty())
+            {
+                if (execPhase_ == ExecPhase::None)
+                    execPhase_ = ExecPhase::Op1;
+
+                const StepResult sr = stepReadVar(inst->printVar, stallOnFault, pendingOp1_);
+                if (sr == StepResult::Stalled)
+                {
+                    faultStallRemaining_ = pageFaultStallTicks - 1;
+                    return false;
+                }
+                if (sr == StepResult::Violation)
+                {
+                    resetExecPhase();
+                    return false;
+                }
+                text += std::to_string(pendingOp1_);
+            }
+            appendLog(generateLogLine(core, text, now));
+            break;
+        }
+
+        case InstructionType::Declare: {
+            if (execPhase_ == ExecPhase::None)
+                execPhase_ = ExecPhase::Target;
+
+            const StepResult sr = stepWriteVar(
+                inst->declareVar, SymbolTable::clamp(inst->declareValue), stallOnFault);
+            if (sr == StepResult::Stalled)
+            {
+                faultStallRemaining_ = pageFaultStallTicks - 1;
+                return false;
+            }
+            if (sr == StepResult::Violation)
+            {
+                resetExecPhase();
+                return false;
+            }
+            break;
+        }
+
+        case InstructionType::Add:
+        case InstructionType::Subtract: {
+            if (execPhase_ == ExecPhase::None)
+                execPhase_ = ExecPhase::Op1;
+
+            if (execPhase_ == ExecPhase::Op1)
+            {
+                if (inst->op1.isVariable)
+                {
+                    const StepResult sr = stepReadVar(inst->op1.varName, stallOnFault, pendingOp1_);
+                    if (sr == StepResult::Stalled)
+                    {
+                        faultStallRemaining_ = pageFaultStallTicks - 1;
+                        return false;
+                    }
+                    if (sr == StepResult::Violation)
+                    {
+                        resetExecPhase();
+                        return false;
+                    }
+                }
+                else
+                {
+                    pendingOp1_ = SymbolTable::clamp(inst->op1.literalValue);
+                }
+                execPhase_ = ExecPhase::Op2;
+            }
+
+            if (execPhase_ == ExecPhase::Op2)
+            {
+                if (inst->op2.isVariable)
+                {
+                    const StepResult sr = stepReadVar(inst->op2.varName, stallOnFault, pendingOp2_);
+                    if (sr == StepResult::Stalled)
+                    {
+                        faultStallRemaining_ = pageFaultStallTicks - 1;
+                        return false;
+                    }
+                    if (sr == StepResult::Violation)
+                    {
+                        resetExecPhase();
+                        return false;
+                    }
+                }
+                else
+                {
+                    pendingOp2_ = SymbolTable::clamp(inst->op2.literalValue);
+                }
+
+                const int64_t a = pendingOp1_;
+                const int64_t b = pendingOp2_;
+                pendingTargetVal_ = SymbolTable::clamp(
+                    inst->type == InstructionType::Add ? (a + b) : (a - b));
+                execPhase_ = ExecPhase::Target;
+            }
+
+            if (execPhase_ == ExecPhase::Target)
+            {
+                const StepResult sr = stepWriteVar(inst->destVar, pendingTargetVal_, stallOnFault);
+                if (sr == StepResult::Stalled)
+                {
+                    faultStallRemaining_ = pageFaultStallTicks - 1;
+                    return false;
+                }
+                if (sr == StepResult::Violation)
+                {
+                    resetExecPhase();
+                    return false;
+                }
+            }
+            break;
+        }
+
+        case InstructionType::Read: {
+            if (execPhase_ == ExecPhase::None)
+                execPhase_ = ExecPhase::ReadMem;
+
+            if (execPhase_ == ExecPhase::ReadMem)
+            {
+                const StepResult sr = stepReadMem(inst->memoryAddress, stallOnFault, pendingTargetVal_, now);
+                if (sr == StepResult::Stalled)
+                {
+                    faultStallRemaining_ = pageFaultStallTicks - 1;
+                    return false;
+                }
+                if (sr == StepResult::Violation)
+                {
+                    resetExecPhase();
+                    return false;
+                }
+                execPhase_ = ExecPhase::Target;
+            }
+
+            if (execPhase_ == ExecPhase::Target)
+            {
+                const StepResult sr = stepWriteVar(inst->destVar, pendingTargetVal_, stallOnFault);
+                if (sr == StepResult::Stalled)
+                {
+                    faultStallRemaining_ = pageFaultStallTicks - 1;
+                    return false;
+                }
+                if (sr == StepResult::Violation)
+                {
+                    resetExecPhase();
+                    return false;
+                }
+            }
+            break;
+        }
+
+        case InstructionType::Write: {
+            if (!isValidMemoryAddress(inst->memoryAddress))
+            {
+                triggerMemoryViolation(inst->memoryAddress, now);
+                resetExecPhase();
+                return false;
+            }
+
+            if (execPhase_ == ExecPhase::None)
+                execPhase_ = ExecPhase::Op1;
+
+            if (execPhase_ == ExecPhase::Op1)
+            {
+                if (inst->op1.isVariable)
+                {
+                    const StepResult sr = stepReadVar(inst->op1.varName, stallOnFault, pendingTargetVal_);
+                    if (sr == StepResult::Stalled)
+                    {
+                        faultStallRemaining_ = pageFaultStallTicks - 1;
+                        return false;
+                    }
+                    if (sr == StepResult::Violation)
+                    {
+                        resetExecPhase();
+                        return false;
+                    }
+                }
+                else
+                {
+                    pendingTargetVal_ = SymbolTable::clamp(inst->op1.literalValue);
+                }
+                execPhase_ = ExecPhase::WriteMem;
+            }
+
+            if (execPhase_ == ExecPhase::WriteMem)
+            {
+                const StepResult sr = stepWriteMem(inst->memoryAddress, pendingTargetVal_, stallOnFault, now);
+                if (sr == StepResult::Stalled)
+                {
+                    faultStallRemaining_ = pageFaultStallTicks - 1;
+                    return false;
+                }
+                if (sr == StepResult::Violation)
+                {
+                    resetExecPhase();
+                    return false;
+                }
+            }
+            break;
+        }
+
+        default:
+            break;
+        }
+
+        resetExecPhase();
         executed_.fetch_add(1);
         advanceInstructionPointer();
 
@@ -357,7 +785,17 @@ bool Process::step(uint32_t core)
     }
 }
 
-void Process::executeNext(uint32_t core, uint64_t delayPerExec)
+bool Process::step(uint32_t core)
+{
+    if (faultStallRemaining_ > 0)
+    {
+        --faultStallRemaining_;
+        return false;
+    }
+    return stepInternal(core, SchedulerSettings::kPageFaultStallTicks);
+}
+
+void Process::executeNext(uint32_t core, uint64_t delayPerExec, uint64_t pageFaultStallTicks)
 {
     if (isFinished())
     {
@@ -370,13 +808,19 @@ void Process::executeNext(uint32_t core, uint64_t delayPerExec)
         return;
     }
 
+    if (faultStallRemaining_ > 0)
+    {
+        --faultStallRemaining_;
+        return;
+    }
+
     if (delayRemaining_ > 0)
     {
         --delayRemaining_;
         return;
     }
 
-    const bool executed = step(core);
+    const bool executed = stepInternal(core, pageFaultStallTicks);
 
     if (executed && !isFinished() && state_.load() != ProcessState::Waiting)
     {

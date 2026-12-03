@@ -100,6 +100,8 @@ public:
     bool writeUint16(const std::string& processName, uint64_t address, uint16_t value);
     bool readUint16(const std::string& processName, uint64_t address, uint16_t& outValue);
     uint16_t readUint16(const std::string& processName, uint64_t address);
+    AccessResult stepReadByte(const std::string& processName, uint64_t address, uint8_t& outByte, bool stallOnFault = true);
+    AccessResult stepWriteByte(const std::string& processName, uint64_t address, uint8_t value, bool stallOnFault = true);
 
     // Aliases
     bool write(const std::string& processName, uint64_t address, uint16_t value) {

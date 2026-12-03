@@ -15,6 +15,7 @@
 #include "SymbolTable.hpp"
 #include "memory/MemoryManager.hpp"
 #include "memory/PageTable.hpp"
+#include "scheduler/SchedulerSettings.hpp"
 
 enum class ProcessState {
     Ready,
@@ -108,7 +109,7 @@ public:
     DecodedInstruction decodeInstruction(const Instruction& inst);
     void executeInstruction(const DecodedInstruction& decoded, const ExecutionContext& ctx);
     bool step(uint32_t core);
-    void executeNext(uint32_t core, uint64_t delayPerExec);
+    void executeNext(uint32_t core, uint64_t delayPerExec, uint64_t pageFaultStallTicks = SchedulerSettings::kPageFaultStallTicks);
 
     // Shell Screen Attach
     bool isAttached() const { return isAttached_.load(); }
@@ -177,4 +178,36 @@ private:
 
     // Used only if a Process is executed in unit tests without a MemoryManager attached
     std::unordered_map<uint64_t, uint8_t> fallbackMemory_;
+
+    enum class ExecPhase {
+        None,
+        Op1,
+        Op2,
+        Target,
+        ReadMem,
+        WriteMem
+    };
+
+    enum class StepResult {
+        Done,
+        Stalled,
+        Violation
+    };
+
+    uint64_t faultStallRemaining_ = 0;
+    ExecPhase execPhase_ = ExecPhase::None;
+    uint8_t byteIndex_ = 0;
+    uint8_t pendingBytes_[2]{0, 0};
+    uint16_t pendingOp1_ = 0;
+    uint16_t pendingOp2_ = 0;
+    uint16_t pendingTargetVal_ = 0;
+
+    bool stepInternal(uint32_t core, uint64_t pageFaultStallTicks);
+    StepResult stepReadVar(const std::string& varName, bool stallOnFault, uint16_t& outVal);
+    StepResult stepWriteVar(const std::string& varName, uint16_t value, bool stallOnFault);
+    StepResult stepReadMem(uint64_t address, bool stallOnFault, uint16_t& outVal,
+                           std::chrono::system_clock::time_point tp);
+    StepResult stepWriteMem(uint64_t address, uint16_t value, bool stallOnFault,
+                            std::chrono::system_clock::time_point tp);
+    void resetExecPhase();
 };
