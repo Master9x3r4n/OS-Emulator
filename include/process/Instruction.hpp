@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -79,3 +80,8 @@ struct ExecutionContext {
     uint32_t core;
     std::chrono::system_clock::time_point timestamp;
 };
+
+inline constexpr size_t kMinUserInstructions = 1;
+inline constexpr size_t kMaxUserInstructions = 50;
+
+bool parseInstructions(const std::string& input, std::vector<Instruction>& outInstructions);

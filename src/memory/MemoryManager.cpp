@@ -434,3 +434,65 @@ std::pair<uint64_t, uint64_t> MemoryManager::getMemoryUsage() const
     getMemoryUsage(used, free);
     return {used, free};
 }
+
+MemoryManager::AccessResult MemoryManager::stepReadByte(const std::string& processName, uint64_t address, uint8_t& outByte, bool stallOnFault) 
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    const AccessResult res = accessLocked(processName, address);
+    if (res.isInvalid())
+    {
+        return AccessResult::InvalidAddress;
+    }
+    if (res.isPageFault() && stallOnFault)
+    {
+        return AccessResult::PageFault;
+    }
+
+    auto ptIt = pageTables_.find(processName);
+    if (ptIt == pageTables_.end())
+    {
+        return AccessResult::InvalidAddress;
+    }
+
+    const uint32_t page = static_cast<uint32_t>(address / memPerFrame_);
+    const uint32_t offset = static_cast<uint32_t>(address % memPerFrame_);
+    const int32_t frameIdx = ptIt->second->getEntry(page).frameNumber;
+    if (frameIdx < 0 || !framePool_.isValidFrame(static_cast<uint32_t>(frameIdx)))
+    {
+        return AccessResult::InvalidAddress;
+    }
+
+    outByte = framePool_.frame(static_cast<uint32_t>(frameIdx)).data[offset];
+    return res;
+}
+
+MemoryManager::AccessResult MemoryManager::stepWriteByte(const std::string& processName, uint64_t address, uint8_t value, bool stallOnFault)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    const AccessResult res = accessLocked(processName, address);
+    if (res.isInvalid())
+    {
+        return AccessResult::InvalidAddress;
+    }
+    if (res.isPageFault() && stallOnFault)
+    {
+        return AccessResult::PageFault;
+    }
+
+    auto ptIt = pageTables_.find(processName);
+    if (ptIt == pageTables_.end())
+    {
+        return AccessResult::InvalidAddress;
+    }
+
+    const uint32_t page = static_cast<uint32_t>(address / memPerFrame_);
+    const uint32_t offset = static_cast<uint32_t>(address % memPerFrame_);
+    const int32_t frameIdx = ptIt->second->getEntry(page).frameNumber;
+    if (frameIdx < 0 || !framePool_.isValidFrame(static_cast<uint32_t>(frameIdx)))
+    {
+        return AccessResult::InvalidAddress;
+    }
+
+    framePool_.frame(static_cast<uint32_t>(frameIdx)).data[offset] = value;
+    return res;
+}

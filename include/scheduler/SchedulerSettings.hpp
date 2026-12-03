@@ -12,6 +12,10 @@ namespace SchedulerSettings {
 // show a process mid-run.
 inline constexpr std::chrono::milliseconds kTickDuration{100};
 
+// Extra CPU ticks a process stalls on its core when a page fault occurs
+// 0 means faults are handled instantly with no extra small ticks
+inline constexpr uint64_t kPageFaultStallTicks = 1;
+
 // Temporary homework-only behavior, switched off for the main project.
 // kSeedTestProcesses: create test processes right after "initialize".
 inline constexpr bool kSeedTestProcesses = false;

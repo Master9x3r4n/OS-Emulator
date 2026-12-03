@@ -15,6 +15,8 @@ set(SOURCE_FILES
     src/memory/MemoryManager.cpp
     src/memory/PageSerializer.cpp
     src/process/Process.cpp
+    src/process/ProcessExecutor.cpp
+    src/process/ProcessMemory.cpp
     src/process/Instruction.cpp
     src/process/InstructionGenerator.cpp
     src/process/ProcessLogBuffer.cpp
