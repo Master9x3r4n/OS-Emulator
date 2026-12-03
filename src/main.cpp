@@ -166,6 +166,41 @@ void handleScreenCommand(const std::vector<std::string>& args) {
             std::cout << "Error: " << error << "\n";
         }
     }
+    else if (flag == "-c") {
+        if (args.size() != 5) {
+            displayScreenHelp();
+            return;
+        }
+
+        const std::string& procName = args[2];
+        const std::string& memStr   = args[3];
+        const std::string& instrStr = args[4];
+
+        uint64_t memSize = 0;
+        if (!Config::parseMemorySize(memStr, memSize)) {
+            std::cout << "invalid memory allocation\n";
+            return;
+        }
+
+        std::vector<Instruction> parsedInstructions;
+        if (!parseInstructions(instrStr, parsedInstructions)) {
+            std::cout << "invalid command\n";
+            return;
+        }
+
+        CreateProcessRequest req;
+        req.name = procName;
+        req.memorySize = memSize;
+        req.instructions = std::move(parsedInstructions);
+
+        std::string error;
+        auto p = scheduler->createProcess(req, &error);
+        if (p) {
+            attachProcessScreen(p);
+        } else {
+            std::cout << "Error: " << error << "\n";
+        }
+    }
     else if (flag == "-r") {
         if (args.size() < 3) {
             displayScreenHelp();
