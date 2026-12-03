@@ -202,6 +202,46 @@ public:
         fallbackValues_.fill(0);
     }
 
+    std::optional<uint32_t> resolveSlotForRead(const std::string& name, bool& outNeedsZeroInit) const {
+        std::lock_guard<std::mutex> lk(mtx_);
+        auto it = slots_.find(name);
+        if (it != slots_.end()) {
+            outNeedsZeroInit = false;
+            return it->second;
+        }
+        if (slots_.size() >= kMaxVariables) {
+            outNeedsZeroInit = false;
+            return std::nullopt;
+        }
+        outNeedsZeroInit = true;
+        return static_cast<uint32_t>(slots_.size());
+    }
+
+    std::optional<uint32_t> resolveSlotForWrite(const std::string& name) const {
+        std::lock_guard<std::mutex> lk(mtx_);
+        auto it = slots_.find(name);
+        if (it != slots_.end()) {
+            return it->second;
+        }
+        if (slots_.size() >= kMaxVariables) {
+            return std::nullopt;
+        }
+        return static_cast<uint32_t>(slots_.size());
+    }
+
+    bool commitSlot(const std::string& name, uint32_t slot) {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (slots_.find(name) != slots_.end()) {
+            return true;
+        }
+        if (slots_.size() >= kMaxVariables || slot != slots_.size()) {
+            return false;
+        }
+        slots_.emplace(name, slot);
+        order_.push_back(name);
+        return true;
+    }
+
 private:
     bool writeSlotLocked(uint32_t slot, uint16_t value) {
         if (slot >= kMaxVariables) {
