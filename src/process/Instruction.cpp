@@ -169,11 +169,35 @@ bool parseUnsignedRange(const std::string& s, uint64_t minVal, uint64_t maxVal, 
 
 bool parseUint16(const std::string& s, uint16_t& out)
 {
-    uint64_t v = 0;
-    if (!parseUnsignedRange(s, 0, 65535ULL, v)) {
+    if (s.empty()) {
         return false;
     }
-    out = static_cast<uint16_t>(v);
+
+    bool negative = false;
+    size_t idx = 0;
+    if (s[0] == '-') {
+        negative = true;
+        idx = 1;
+        if (idx >= s.size()) {
+            return false;
+        }
+    }
+
+    uint32_t val = 0;
+    for (size_t i = idx; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c < '0' || c > '9') {
+            return false;
+        }
+        if (!negative && val < 65535U) {
+            val = val * 10U + static_cast<uint32_t>(c - '0');
+            if (val > 65535U) {
+                val = 65535U;
+            }
+        }
+    }
+
+    out = negative ? 0 : static_cast<uint16_t>(val);
     return true;
 }
 
