@@ -1,6 +1,7 @@
 #include <utils/Reports.hpp>
 
 #include <cmath>
+#include <map>
 
 void GenerateReport(const Scheduler::Snapshot& snapshot, bool printOutput)
 {
@@ -81,16 +82,17 @@ void GenerateProcessSmi(const Scheduler::Snapshot& schedSnapshot,
               << "Running processes and memory usage:\n"
               << "--------------------------------------------\n";
 
-    const int nameWidth = 15;
+    std::map<std::string, uint64_t> activeProcMem(
+        memStats.processMemory.begin(), memStats.processMemory.end());
     for (const auto& p : schedSnapshot.running)
     {
-        uint64_t procMem = 0;
-        auto it = memStats.processMemory.find(p.name);
-        if (it != memStats.processMemory.end())
-        {
-            procMem = it->second;
-        }
-        std::cout << std::left << std::setw(nameWidth) << p.name << procMem << "B\n";
+        activeProcMem.try_emplace(p.name, 0);
+    }
+
+    const int nameWidth = 15;
+    for (const auto& [name, procMem] : activeProcMem)
+    {
+        std::cout << std::left << std::setw(nameWidth) << name << procMem << "B\n";
     }
 
     std::cout << "--------------------------------------------\n\n";
